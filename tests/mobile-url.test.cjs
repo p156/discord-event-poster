@@ -3,6 +3,73 @@ const elements={addEventListener(){},classList:{add(){},remove(){},toggle(){}}};
 const c={document:{getElementById:()=>elements},window:{scrollTo(){}},sessionStorage:{getItem:()=>null,setItem(){},removeItem(){}},TextEncoder,URL,crypto:require('node:crypto').webcrypto,setTimeout,clearTimeout};
 vm.createContext(c);for(const f of ['poster-client.js','app.js'])vm.runInContext(fs.readFileSync(f,'utf8'),c);
 const E=c.window.EventPoster,C=c.window.PosterClient;
+for (const newline of ['\n', '\r\n']) {
+ test(`nested CLUB reproduction ${JSON.stringify(newline)}`, () => {
+  const body = 'ホストクラブを舞台にした女性限定の参加型イマーシブショー。参加者は「姫」や透明な「壁」として物語の一員となり、キャストと交流しながら物語を楽しむ。';
+  const input = ['【東京】『CLUB『ナイトフィーバー』リバイバル』', '🎪開催中 📅11/7〜12/19', '', body, '🌕http://club-night-fever.com'].join(newline);
+  const split = E.splitEvents(input).events, events = E.runAnalysis(input).events;
+  assert.equal(events.length, 1);
+  assert.equal(events[0].region, '東京');
+  assert.equal(events[0].title, 'CLUB『ナイトフィーバー』リバイバル');
+  assert.equal(events[0].description, ['🎪開催中 📅11/7〜12/19', '', body].join(newline));
+  assert.equal(events[0].url, C.normalizeOfficialUrl('http://club-night-fever.com'));
+  assert.equal(input.slice(0, split[0].headingLength), '【東京】『CLUB『ナイトフィーバー』リバイバル』');
+ });
+}
+for (const newline of ['\n', '\r\n']) {
+ test(`paired quotes nest at multiple depths with existing heading contexts ${JSON.stringify(newline)}`, () => {
+  const pairs = [['『','』'], ['「','」'], ['“','”']];
+  for (const [open, close] of pairs) for (const [innerOpen, innerClose] of pairs) {
+   const title = `外${innerOpen}中${open}深${close}中${innerClose}外`;
+   for (const [prefix, suffix, region, body] of [
+    ['  【東京】', '同一行本文', '東京', '同一行本文'],
+    ['【東京】' + newline + '  ', ' http://example.org/event', '東京', ''],
+    ['', newline + '📅1/15〜3/31', '', '📅1/15〜3/31'],
+    ['---イベント---' + newline, newline + '日付なし本文', '', '日付なし本文'],
+   ]) {
+    const input = prefix + open + title + close + suffix + newline + '【大阪】『次』本文';
+    const split = E.splitEvents(input).events, events = E.runAnalysis(input).events;
+    assert.deepEqual(Array.from(events, e => [e.region, e.title, e.description]), [[region, title, body], ['大阪', '次', '本文']], input);
+    assert.equal(split[0].raw.slice(split[0].headingLength).trim(), suffix.trim());
+   }
+  }
+ });
+ test(`malformed titles stop at their line and recover the next event ${JSON.stringify(newline)}`, () => {
+  for (const bad of ['『未完', '『外『内』', '「外『内」』', '“外「内”」', '『外”', '"未完', '『外"未完』', '『』', '「  」']) {
+   for (const region of ['', '【京都】', '【京都】' + newline]) {
+    const malformed = region + bad + newline + '本文に閉じ引用符 』」”"';
+    const input = ['【東京】『最初』', malformed, '【大阪】『次』本文'].join(newline);
+    const events = E.runAnalysis(input).events;
+    assert.deepEqual(Array.from(events, e => e.title), ['最初', '次'], input);
+    assert.equal(events[0].description, malformed);
+    assert.equal(events[1].description, '本文');
+    const orphan = E.runAnalysis(malformed + newline + '---イベント---' + newline + '『次』' + newline + '本文');
+    assert.deepEqual(Array.from(orphan.events, e => e.title), ['次']);
+    assert.equal(orphan.warnings.length, 1);
+   }
+  }
+ });
+ test(`body quotations with nesting retain the date and separator rules ${JSON.stringify(newline)}`, () => {
+  const body = ['『引用『内側』』', '日付のない説明', '「引用“内側”」を紹介', '> “引用“内側””', '本文で【大阪】『引用』'].join(newline);
+  const events = E.runAnalysis(['【東京】『最初』', body, '---イベント---', '『最後『内側』』', '説明'].join(newline)).events;
+  assert.deepEqual(Array.from(events, e => e.title), ['最初', '最後『内側』']);
+  assert.equal(events[0].description, body);
+ });
+}
+test('ASCII double quotes close at the next quote without nesting or escapes', () => {
+ for (const [heading, title, description] of [
+  ['"普通"本文', '普通', '本文'],
+  ['"外『内』"本文', '外『内』', '本文'],
+  ['『外"内"外』本文', '外"内"外', '本文'],
+  ['"外"内"外"', '外', '内"外"'],
+  ['"外\\"続き', '外\\', '続き'],
+  ['"外「片側"本文', '外「片側', '本文'],
+ ]) {
+  const e = E.runAnalysis('【東京】' + heading).events[0];
+  assert.equal(e.title, title); assert.equal(e.description, description);
+ }
+ assert.equal(E.runAnalysis('"外"内"外"\n1/15〜3/31').events.length, 0);
+});
 const copiedPost = [
  '【東京】『ウチの実家 〜みんなの「ただいま」をもう一度〜』',
  '📅11/26〜11/29',
