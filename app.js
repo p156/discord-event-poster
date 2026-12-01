@@ -10,8 +10,8 @@
   const today = new Date();
 
   function escapeHtml(value) { return String(value ?? "").replace(/[&<>"']/g, (c) => ({"&":"&amp;","<":"&lt;",">":"&gt;","\"":"&quot;","'":"&#39;"}[c])); }
-  // Regionless headings must begin a line; inline quotations remain description.
-  const EVENT_HEADING = /(?:【([^】\n]{1,40})】\s*)?(?:『([^』\r\n]+)』|「([^」\r\n]+)」|“([^”\r\n]+)”|"([^"\r\n]+)")/;
+  // A heading occupies its title line; prose after a closing quote remains description.
+  const EVENT_HEADING = /(?:【([^】\n]{1,40})】\s*)?(?:『([^』\r\n]+)』|「([^」\r\n]+)」|“([^”\r\n]+)”|"([^"\r\n]+)")[ \t]*(?=\r?(?:\n|$))/;
   function headingTitle(match) { return (match?.[2] ?? match?.[3] ?? match?.[4] ?? match?.[5] ?? "").trim(); }
   function splitEvents(text) { const re = new RegExp('^[ \t]*' + EVENT_HEADING.source, 'gm'); const starts = []; let m; while ((m = re.exec(text))) starts.push({ index:m.index, region:(m[1]||"").trim(), title:headingTitle(m), end:re.lastIndex }); if (!starts.length) return { events:[], warnings:["イベント開始形式（行頭の『タイトル』、【地域】は任意）を認識できませんでした。"] }; const events = starts.map((s, i) => ({ raw:text.slice(s.index, i + 1 < starts.length ? starts[i + 1].index : text.length).trim(), region:s.region, title:s.title })); const prefix = text.slice(0, starts[0].index).trim(); return { events, warnings:prefix ? [`先頭にイベントとして認識できない文章があります（${prefix.length}文字）。`] : [] }; }
   function extractLinks(raw, sources = new Set()) {

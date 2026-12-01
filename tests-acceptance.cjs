@@ -17,7 +17,7 @@ function harness({outcome='succeeded',storageFail=false,enabled=true,saved,postT
    return {ok:status>=200&&status<300,status,headers:{get:()=>null},json:async()=>{if(completeJsonFail&&path==='/api/oauth/complete')throw new Error('PRIVATE_JSON');return body;}};
  }};
  vm.createContext(ctx);for(const name of ['poster-client.js','app.js'])vm.runInContext(fs.readFileSync(name,'utf8'),ctx);
- const prepare=()=>{el('source').value='【東京】『試験』説明';el('parse').onclick();el('review').onclick();};
+ const prepare=()=>{el('source').value='【東京】『試験』\n説明';el('parse').onclick();el('review').onclick();};
  const login=async()=>{popup.closed=false;await el('worker-login').onclick();};
  return {el,data,local,calls,alerts,prepare,login,post:async()=>{await el('review').onclick();await el('post').onclick();},ctx};
 }
@@ -28,7 +28,7 @@ test('unknown excludes ordinary retry; upstream text is not rendered',async()=>{
 test('POST response loss only queries same operation, never issues another key',async()=>{const h=harness({postThrow:true});h.prepare();await h.login();await h.post();assert.equal(h.calls.filter(c=>c.url.endsWith('/posts')).length,1);assert.equal(h.calls.filter(c=>c.url.endsWith('post-intents')).length,1);assert.equal(h.calls.filter(c=>c.opts.method==='GET'&&c.url.includes('/posts/')).length,1);assert.match(h.el('post-results').innerHTML,/成功/);});
 test('storage failure prevents Bot request',async()=>{const h=harness({storageFail:true});h.prepare();await h.login();await h.post();assert.equal(h.calls.filter(c=>c.url.endsWith('/posts')).length,0);assert.match(h.el('post-results').innerHTML,/保存/);});
 test('coerced operation metadata is rejected before any posting request',async()=>{for(const change of [b=>({...b,operationId:[b.operationId]}),b=>({...b,payloadHash:[b.payloadHash]}),b=>({...b,issuedAt:[b.issuedAt]})]){const h=harness({mutateIntent:change});h.prepare();await h.login();await h.post();assert.equal(h.calls.filter(c=>c.url.endsWith('/posts')).length,0);assert.match(h.el('post-results').innerHTML,/応答/);}});
-test('XSS escaped in cards/preview; no Webhook send/fallback source',()=>{const h=harness();h.el('source').value='【東京】『<img src=x onerror=alert(1)>』<script>alert(1)</script>';h.el('parse').onclick();h.el('review').onclick();for(const id of ['cards','preview'])assert.ok(!h.el(id).innerHTML.includes('<script>')&&!h.el(id).innerHTML.includes('<img'));const code=fs.readFileSync('app.js','utf8')+fs.readFileSync('poster-client.js','utf8');assert.ok(!code.includes('parseWebhook'));assert.ok(!code.includes('wait=true'));assert.ok(!code.includes('api/webhooks/'));});
+test('XSS escaped in cards/preview; no Webhook send/fallback source',()=>{const h=harness();h.el('source').value='【東京】『<img src=x onerror=alert(1)>』\n<script>alert(1)</script>';h.el('parse').onclick();h.el('review').onclick();for(const id of ['cards','preview'])assert.ok(!h.el(id).innerHTML.includes('<script>')&&!h.el(id).innerHTML.includes('<img'));const code=fs.readFileSync('app.js','utf8')+fs.readFileSync('poster-client.js','utf8');assert.ok(!code.includes('parseWebhook'));assert.ok(!code.includes('wait=true'));assert.ok(!code.includes('api/webhooks/'));});
 
 test('forged postMessage origin/source ignored, only opening popup can complete login',async()=>{const h=harness();await h.login();const calls=h.calls.filter(c=>c.url.endsWith('/api/oauth/complete'));assert.equal(calls.length,1);assert.equal(JSON.parse(calls[0].opts.body).handoff,'b'.repeat(64));});
 test('popup blocked fails closed and legacy session removal preserves other storage',async()=>{const saved=new Map([['discord-event-poster.session','OLD_SESSION'],['other','keep'],['discord-event-poster.operations.v1','[]']]),h=harness({saved});assert.equal(saved.has('discord-event-poster.session'),false);assert.equal(saved.get('other'),'keep');assert.equal(saved.get('discord-event-poster.operations.v1'),'[]');h.ctx.window.open=()=>null;await h.login();assert.equal(h.calls.length,0);assert.match(h.el('auth-status').textContent,/ログインできません/);});
@@ -71,7 +71,7 @@ test('unknown exception text and code are never displayed as login diagnostics',
 });
 
 test('regionless event reaches the posting transport with title-only thread and no region line',async()=>{
- const h=harness();h.el('source').value='『地域なし試験』説明\n公式URL：i-ku-kan.com/department。';h.el('parse').onclick();
+ const h=harness();h.el('source').value='『地域なし試験』\n説明\n公式URL：i-ku-kan.com/department。';h.el('parse').onclick();
  await h.login();await h.post();
  const call=h.calls.find(c=>c.url.endsWith('/posts'));assert.ok(call);
  const p=JSON.parse(call.opts.body);assert.equal(p.threadName,'地域なし試験');assert.ok(!p.content.includes('開催地域'));assert.match(p.content,/https:\/\/i-ku-kan.com\/department/);assert.match(h.el('post-results').innerHTML,/成功/);

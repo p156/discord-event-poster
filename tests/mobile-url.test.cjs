@@ -12,6 +12,46 @@ const copiedPost = [
 ].join('\n');
 const copiedUrl = 'https://events.mercari.com/uchinojikka/';
 
+for (const newline of ['\n', '\r\n']) for (const quote of ['『題「内側」』', '「題『内側』」', '“題「内側」”', '"題“内側”"']) {
+ test(`standalone heading boundaries ${JSON.stringify([newline, quote])}`, () => {
+  for (const region of ['', '【東京】', '【東京】' + newline]) {
+   const heading = region + quote;
+   const body = [quote + 'を紹介。', quote + ' https://example.org/body', quote + '　続く本文'].join(newline);
+   const input = heading + ' \t' + newline + body + newline + '【大阪】『次』';
+   const split = E.splitEvents(input).events;
+   const events = E.runAnalysis(input).events;
+   assert.equal(split.length, 2);
+   assert.deepEqual(Array.from(events, e => [e.region, e.title]), Array.from(split, e => [e.region, e.title]));
+   assert.equal(events[0].title, quote.slice(1, -1));
+   assert.equal(events[0].region, region ? '東京' : '');
+   assert.ok(events[0].description.includes(quote + 'を紹介。'));
+   assert.ok(events[0].description.includes(quote + '　続く本文'));
+   assert.equal(events[1].description, '');
+   for (const suffix of ['本文', ' https://example.org/', '　']) assert.equal(E.runAnalysis(heading + suffix).events.length, 0);
+  }
+  // A quotation alone on a line is indistinguishable from a regionless heading.
+  assert.equal(E.runAnalysis('『最初』' + newline + quote).events.length, 2);
+ });
+}
+
+for (const newline of ['\n', '\r\n']) {
+ test(`a line-leading body quotation stays in the event (${JSON.stringify(newline)})`, () => {
+  const title = '若き北斎と忠敬の謎解き大江戸捕物帳 ―世の理（ことわり）を回転させよー';
+  const body = '「江戸東京」をテーマに、館内に隠された暗号やパズルを解き明かしながら進む体験型謎解き。公演型では普段入れない地下書庫にも入ることができる。';
+  const url = 'https://www.library.metro.tokyo.lg.jp/guide/event/various/7669_20261111.html';
+  const input = [`【東京】『${title}』`, '📢開催予定 📅1/15〜3/31', '', body, `🌕${url}`].join(newline);
+  assert.equal(E.splitEvents(input).events.length, 1);
+  const events = E.runAnalysis(input).events;
+  assert.equal(events.length, 1);
+  assert.equal(events[0].raw, input);
+  assert.equal(events[0].region, '東京');
+  assert.equal(events[0].title, title);
+  assert.equal(events[0].description, ['📢開催予定 📅1/15〜3/31', '', body].join(newline));
+  assert.equal(events[0].url, url);
+  assert.deepEqual(Array.from(events[0].candidates), [url]);
+ });
+}
+
 test('a pasted emoji-prefixed bare URL appears once in the official site section',()=>{
  const e = E.runAnalysis(copiedPost).events[0];
  assert.equal(e.title, 'ウチの実家 〜みんなの「ただいま」をもう一度〜');
@@ -60,7 +100,7 @@ test('mobile bare URL survives parser, URL field model and posted content',()=>{
  }
 });
 test('Markdown bare URLs and explicit HTTP(S) keep their intended scheme',()=>{
- for(const [raw,expected] of [['[公式](example.com/event)','https://example.com/event'],['https://example.com/event','https://example.com/event'],['http://example.com/event','http://example.com/event'],['公式URL：https://example.com/event','https://example.com/event']])assert.equal(E.runAnalysis('【東京】『試験』 '+raw).events[0].url,expected);
+ for(const [raw,expected] of [['[公式](example.com/event)','https://example.com/event'],['https://example.com/event','https://example.com/event'],['http://example.com/event','http://example.com/event'],['公式URL：https://example.com/event','https://example.com/event']])assert.equal(E.runAnalysis('【東京】『試験』\n'+raw).events[0].url,expected);
 });
 test('front and Worker normalize identically while image allowlist remains exact',async()=>{
  const W=await import('../worker/src/forum-input.mjs'),P=await import('../worker/src/official-image-policy.mjs');
@@ -90,7 +130,7 @@ test('rejected schemes and email tokens never yield a DNS suffix',()=>{
  assert.equal(E.extractLinks('https://t.co/abc').length,0);
 });
 test('optional region preserves titles, body quotations and regional headings',()=>{
- const result=E.runAnalysis('前置き\n『地域なし』説明に「引用」があります\n> 『引用行』\n本文で【東京】『引用』を紹介\n【大阪】『地域あり』説明\n  「次のイベント」本文');
+ const result=E.runAnalysis('前置き\n『地域なし』\n説明に「引用」があります\n> 『引用行』\n本文で【東京】『引用』を紹介\n【大阪】『地域あり』\n説明\n  「次のイベント」\n本文');
  assert.equal(result.events.length,3);
  assert.equal(result.warnings.length,1);
  assert.deepEqual(Array.from(result.events,e=>[e.region,e.title]),[['','地域なし'],['大阪','地域あり'],['','次のイベント']]);
@@ -101,7 +141,7 @@ test('optional region preserves titles, body quotations and regional headings',(
  assert.ok(!E.contentFor(result.events[0]).includes('開催地域'));
  assert.ok(E.contentFor(result.events[1]).startsWith('📍 **開催地域：大阪**'));
  assert.equal(E.validateEvent(result.events[0]).length,0);
- for(const quote of ['『題』','「題」','“題”','"題"'])assert.equal(E.runAnalysis(quote+'説明').events[0].title,'題');
+ for(const quote of ['『題』','「題」','“題”','"題"'])assert.equal(E.runAnalysis(quote+'\n説明').events[0].title,'題');
  assert.equal(E.runAnalysis('説明中の『引用』のみ').events.length,0);
 });
 
