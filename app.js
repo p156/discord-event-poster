@@ -11,9 +11,31 @@
 
   function escapeHtml(value) { return String(value ?? "").replace(/[&<>"']/g, (c) => ({"&":"&amp;","<":"&lt;",">":"&gt;","\"":"&quot;","'":"&#39;"}[c])); }
   // Regional headings are explicit; regionless titles need a following date or separator.
-  const EVENT_HEADING = /(?:【([^】\r\n]{1,40})】\s*)?(?:『([^』\r\n]+)』|「([^」\r\n]+)」|“([^”\r\n]+)”|"([^"\r\n]+)")/;
+  const EVENT_HEADING_START = /(?:【([^】\r\n]{1,40})】\s*)?[『「“"]/;
   const EVENT_SEPARATOR = /^[ \t]*---イベント---[ \t]*\r?$/m;
-  function headingTitle(match) { return (match?.[2] ?? match?.[3] ?? match?.[4] ?? match?.[5] ?? "").trim(); }
+  function parseHeadingTitle(text, start) {
+    const pairs = {'『':'』', '「':'」', '“':'”', '"':'"'};
+    const stack = [pairs[text[start]]];
+    for (let i = start + 1; i < text.length; i++) {
+      const ch = text[i];
+      // A title never crosses a line; malformed headings cannot consume the body.
+      if (ch === '\r' || ch === '\n') return null;
+      // Symmetric quotes are opaque: the next double quote closes the span.
+      if (stack[stack.length - 1] === '"') {
+        if (ch !== '"') continue;
+        stack.pop();
+      } else if (pairs[ch]) {
+        stack.push(pairs[ch]);
+      } else if ('』」”'.includes(ch)) {
+        if (ch !== stack.pop()) return null;
+      } else continue;
+      if (!stack.length) {
+        const title = text.slice(start + 1, i).trim();
+        return title ? {title, end:i + 1} : null;
+      }
+    }
+    return null;
+  }
   function hasFollowingDate(text) {
     const line = text.replace(/^[ \t]*\r?\n/, "").split(/\r?\n/).find(line => line.trim()) || "";
     return /^(?:[ \t]|\p{Extended_Pictographic}|\uFE0F|開催予定|開催期間|開催日|期間|日程|日時|[：:])*?(?:(?:\d{4}[年/‐-])?(?:1[0-2]|0?[1-9])[月/](?:3[01]|[12]\d|0?[1-9])(?:日|[^\d]|$)|(?:明日|明後日)開幕)/u.test(line);
@@ -22,14 +44,17 @@
     const events = [], warnings = [];
     const chunks = text.split(EVENT_SEPARATOR);
     chunks.forEach((chunk, chunkIndex) => {
-      const re = new RegExp('^[ \t]*' + EVENT_HEADING.source, 'gm'), starts = [];
+      const re = new RegExp('^[ \t]*' + EVENT_HEADING_START.source, 'gm'), starts = [];
       let m;
       while ((m = re.exec(chunk))) {
-        const tail = chunk.slice(re.lastIndex);
+        const heading = parseHeadingTitle(chunk, re.lastIndex - 1);
+        if (!heading) continue;
+        re.lastIndex = heading.end;
+        const tail = chunk.slice(heading.end);
         const standalone = /^[ \t]*(?:\r?\n|$)/.test(tail);
         const explicit = chunkIndex > 0 && !chunk.slice(0, m.index).trim();
         if (!m[1] && !(standalone && (explicit || hasFollowingDate(tail)))) continue;
-        starts.push({index:m.index, region:(m[1] || "").trim(), title:headingTitle(m), headingLength:m[0].trimStart().length});
+        starts.push({index:m.index, region:(m[1] || "").trim(), title:heading.title, headingLength:heading.end - m.index - (m[0].length - m[0].trimStart().length)});
       }
       if (!starts.length) {
         if (chunk.trim()) warnings.push("イベントを認識できない文章があります。地域なしタイトルには直後の開催日情報、または直前の ---イベント--- 行が必要です。");
